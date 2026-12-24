@@ -4,7 +4,9 @@ import java.lang.constant.Constable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import com.dbeditor.fxml.SheetCell.SheetBooleanCell;
@@ -30,9 +32,12 @@ public class SheetColumn<T extends Constable> {
 
     private final List<SheetCell<T>> rows = new ArrayList<>();
     private final List<String> selectionValue;
+    private Consumer<Integer> onSelection;
     private boolean isNonNull = false;
     private boolean isUnique = false;
     private final List<BiConsumer<Integer, T>> rowsListeners = new ArrayList<>();
+    private BiConsumer<Integer, T> onAddListener;
+    private BiConsumer<Integer, T> onRemoveListener;
     private Function<T, Boolean> rowsValidator;
     private boolean isEnabled = true;
     private T disabledValue;
@@ -42,6 +47,10 @@ public class SheetColumn<T extends Constable> {
         this.columnType = columnType;
         this.defaultValue = defaultValue;
         this.selectionValue = cellType == CellType.SELECTION_CELL ? selectionValue : null;
+    }
+
+    protected void setOnSelection(Consumer<Integer> onSelection) {
+        this.onSelection = onSelection;
     }
 
     public void setNonNullColumn() {
@@ -60,7 +69,7 @@ public class SheetColumn<T extends Constable> {
         if (cell instanceof SheetTextCell textCell) {
             textCell.addValidator(value -> !textCell.isNull());
         } else if (cell instanceof SheetSelectionCell selectionCell) {
-            selectionCell.addValidator(value -> !this.selectionValue.contains(String.valueOf(value)));
+            selectionCell.addValidator(value -> !this.selectionValue.contains(String.valueOf(value)) && !String.valueOf(value).equals("NULL"));
         }
     }
 
@@ -74,21 +83,21 @@ public class SheetColumn<T extends Constable> {
 
         for (int i = 0; i < this.rows.size(); i++) {
             if (this.rows.get(i) instanceof SheetTextCell<T> textCell) {
-                this.addUniqueValidator(textCell, i);
+                this.addUniqueValidator(textCell);
             } else {
                 throw new Error("An error as occured");
             }
         }
     }
 
-    private void addUniqueValidator(SheetTextCell<T> textCell, int row) {
+    private void addUniqueValidator(SheetTextCell<T> textCell) {
         textCell.addValidator(newValue -> {
-            for (int i = 0; i < this.rows.size(); i++) {
-                if (row == i) {
+            for (SheetCell<T> cell : this.rows) {
+                if (cell == textCell) {
                     continue;
                 }
 
-                if (this.rows.get(i) instanceof SheetTextCell<T> otherCell) {
+                if (cell instanceof SheetTextCell<T> otherCell) {
                     if (newValue.equals(otherCell.getValue())) {
                         return false;
                     }
@@ -103,10 +112,17 @@ public class SheetColumn<T extends Constable> {
     public void addListener(BiConsumer<Integer, T> listener) {
         this.rowsListeners.add(listener);
 
-        for (int i = 0; i < this.rows.size(); i++) {
-            final int row = i;
-            this.rows.get(row).addListener((newValue) -> listener.accept(row, newValue));
+        for (SheetCell<T> cell : this.rows) {
+            cell.addListener((newValue) -> listener.accept(this.rows.indexOf(cell), newValue));
         }
+    }
+
+    public void onAdd(BiConsumer<Integer, T> onAddListener) {
+        this.onAddListener = onAddListener;
+    }
+
+    public void onRemove(BiConsumer<Integer, T> onRemoveListener) {
+        this.onRemoveListener = onRemoveListener;
     }
 
     public void setValidator(Function<T, Boolean> validator) {
@@ -159,14 +175,23 @@ public class SheetColumn<T extends Constable> {
         this.rows.get(row).setEnabled(false, disabledValue);
     }
 
-    protected void addRow() {
-        this.addRow(this.defaultValue);
+    /**
+     * @return le runnable pour le listener {@code onAdd}, {@code null} si il y
+     * n'existe pas
+     */
+    protected Runnable addRow() {
+        return this.addRow(this.defaultValue);
     }
 
-    protected void addRow(Constable v) {
+    /**
+     * @return le runnable pour le listener {@code onAdd}, {@code null} si il y
+     * n'existe pas
+     */
+    protected Runnable addRow(Constable v) {
         int rowNumber = this.rows.size();
 
-        SheetCell<T> cell = this.createCell(this.normalizeValue(v));
+        T value = this.normalizeValue(v);
+        SheetCell<T> cell = this.createCell(value);
         this.rows.add(cell);
 
         if (this.isNonNull) {
@@ -175,14 +200,14 @@ public class SheetColumn<T extends Constable> {
 
         if (this.isUnique) {
             if (cell instanceof SheetTextCell<T> textCell) {
-                this.addUniqueValidator(textCell, rowNumber);
+                this.addUniqueValidator(textCell);
             } else {
                 throw new Error("An error as occured");
             }
         }
 
         for (BiConsumer<Integer, T> listener : this.rowsListeners) {
-            cell.addListener((newValue) -> listener.accept(rowNumber, newValue));
+            cell.addListener((newValue) -> listener.accept(this.rows.indexOf(cell), newValue));
         }
 
         if (this.rowsValidator != null) {
@@ -196,14 +221,27 @@ public class SheetColumn<T extends Constable> {
         for (SheetCell<T> c : this.rows) {
             c.runValidators();
         }
+
+        return this.onAddListener != null ? () -> this.onAddListener.accept(rowNumber, value) : null;
     }
 
-    protected void removeRow(int row) {
-        this.rows.remove(row);
-
-        for (SheetCell<T> c : this.rows) {
-            c.runValidators();
+    /**
+     * fais fonctionner {@code onRemoveListener} si il existe et renvoie le
+     * runnable de la suppression
+     */
+    protected Runnable removeRow(int row) {
+        if (this.onRemoveListener != null) {
+            SheetCell<T> cell = this.rows.get(row);
+            this.onRemoveListener.accept(row, cell.getValue());
         }
+
+        return () -> {
+            this.rows.remove(row);
+
+            for (SheetCell<T> c : this.rows) {
+                c.runValidators();
+            }
+        };
     }
 
     private T normalizeValue(Constable value) {
@@ -224,17 +262,33 @@ public class SheetColumn<T extends Constable> {
                 cell.runValidators();
             }
         };
-    
-        return switch (this.cellType) {
+
+        AtomicReference<SheetCell<T>> cellReference = new AtomicReference<>();
+
+        Runnable runSelected = () -> {
+            SheetCell<T> cell = cellReference.get();
+
+            int index = this.rows.indexOf(cell);
+
+            if (index >= 0 && this.onSelection != null) {
+                this.onSelection.accept(index);
+            }
+        };
+
+        SheetCell<T> cell = switch (this.cellType) {
             case BOOLEAN_CELL ->
-                new SheetBooleanCell(Boolean.TRUE.equals(value), onChange);
+                new SheetBooleanCell(Boolean.TRUE.equals(value), onChange, runSelected);
             case TEXT_CELL ->
-                new SheetTextCell<>(this.columnType, value, onChange);
+                new SheetTextCell<>(this.columnType, value, onChange, runSelected);
             case SELECTION_CELL ->
-                new SheetSelectionCell<>(this.columnType, value, onChange, this.selectionValue.toArray(String[]::new));
+                new SheetSelectionCell<>(this.columnType, value, onChange, runSelected, this.selectionValue.toArray(String[]::new));
             default ->
                 null;
         };
+
+        cellReference.set(cell);
+
+        return cell;
     }
 
     private void checkRowIndex(int row) {

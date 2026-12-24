@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 import com.dbeditor.controller.CanvasController;
@@ -40,16 +41,19 @@ public class ColumnComponent {
 
     }
 
+    private final boolean isEntity;
     private final Sheet sheet;
     private final Button addColumn;
     private final Button deleteColumn;
     private final Container container;
 
+    private static Integer columnPK;   // static nécessaire pour le listener, pas gênant car une seule instance a chaque fois
     private final List<Column> columns = new ArrayList<>();
     private final Set<Column> columnsNew = new HashSet<>();
     private final Set<Column> columnsToDelete = new HashSet<>();
 
     public ColumnComponent(boolean isEntity) {
+        this.isEntity = isEntity;
         this.sheet = ColumnComponent.createSheet(isEntity);
 
         this.addColumn = new Button("+ Ajouter ligne");
@@ -85,17 +89,43 @@ public class ColumnComponent {
             SheetColumn<Boolean> aiColumn = new SheetColumn<>(CellType.BOOLEAN_CELL, Boolean.class, false, null);
             aiColumn.disableColumn(null, false);
 
-            pkColumn.addListener((row, value) -> {
-                if (value) {
-                    pkColumn.disableColumn(row, false);
-                    nnColumn.disableRow(row, true);
-                    uniqueColumn.disableRow(row, true);
-                    aiColumn.enableColumn(row);
+            BiConsumer<Integer, Boolean> pkUpdater = (column, isPk) -> {
+                if (isPk) {
+                    ColumnComponent.columnPK = column;
+                    pkColumn.disableColumn(column, false);
+                    nnColumn.disableRow(column, true);
+                    uniqueColumn.disableRow(column, true);
+                    aiColumn.enableColumn(column);
                 } else {
+                    ColumnComponent.columnPK = null;
                     pkColumn.enableColumn();
-                    nnColumn.enableColumn(row);
-                    uniqueColumn.enableColumn(row);
-                    aiColumn.disableRow(row, false);
+                    nnColumn.enableColumn(column);
+                    uniqueColumn.enableColumn(column);
+                    aiColumn.disableRow(column, false);
+                }
+            };
+
+            pkColumn.addListener((column, isPk) -> {
+                if (ColumnComponent.columnPK == null || column == ColumnComponent.columnPK.intValue()) {
+                    pkUpdater.accept(column, isPk);
+                }
+            });
+
+            pkColumn.onAdd((column, isPk) -> {
+                if (ColumnComponent.columnPK == null && isPk == true) {
+                    pkUpdater.accept(column, true);
+                }
+            });
+
+            pkColumn.onRemove((column, isPk) -> {
+                if (ColumnComponent.columnPK == null) {
+                    return;
+                }
+
+                if (column == ColumnComponent.columnPK.intValue()) {
+                    pkUpdater.accept(column, false);
+                } else if (column < ColumnComponent.columnPK) {
+                    ColumnComponent.columnPK--;
                 }
             });
 
@@ -153,6 +183,11 @@ public class ColumnComponent {
     }
 
     private void removeSelectedColumn() {
+        if (this.isEntity && this.columns.size() == 1) {
+            CanvasController.showWarningAlert("Erreur", "Il faut au moins 1 colonnes");
+            return;
+        }
+
         Integer selected = this.sheet.getSelectedRow();
         if (selected == null) {
             CanvasController.showWarningAlert("Aucune sélection", "Veuillez sélectionner une colonne à supprimer.");
@@ -178,7 +213,15 @@ public class ColumnComponent {
 
         Table temp = new Table("temp");
         this.buildColumns(temp);
-        return check.apply(temp.getColumns());
+        boolean valid = check.apply(temp.getColumns());
+
+        if (valid) {
+            // on le met a null pour que les prochaines utilisations ne soit pas impactées
+            // possible de le faire ici car la page se ferme après
+            ColumnComponent.columnPK = null;
+        }
+
+        return valid;
     }
 
     public void buildColumns(Table table) {

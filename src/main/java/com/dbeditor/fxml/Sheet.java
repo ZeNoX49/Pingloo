@@ -5,8 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-
-import com.dbeditor.model.Column;
+import java.util.function.BiFunction;
 
 import javafx.geometry.Bounds;
 import javafx.scene.control.Label;
@@ -28,7 +27,9 @@ public class Sheet extends ScrollPane {
     private boolean hasHeader = false;
     private final List<SheetHeaderCell> subHeaders = new ArrayList<>();
     private boolean hasSubHeader = false;
-    private boolean hasRowNumber = false;
+    private final List<Label> rowNumbers = new ArrayList<>();
+    private boolean hasRowNumbers = false;
+    private Integer selectedRow;
 
     private final List<SheetColumn<? extends Constable>> sheetColumns = new ArrayList<>();
     private int rowNumber = 0;
@@ -37,6 +38,10 @@ public class Sheet extends ScrollPane {
 
     public Sheet(SheetColumn<? extends Constable>... sheetColumns) {
         this.sheetColumns.addAll(Arrays.asList(sheetColumns));
+
+        for (SheetColumn<? extends Constable> columns : sheetColumns) {
+            columns.setOnSelection((row) -> this.selectedRow = row);
+        }
 
         // TODO: style
 
@@ -86,40 +91,6 @@ public class Sheet extends ScrollPane {
         // this.grid.setMinWidth(this.sheetColumns.size() * 100.0);
     }
 
-    private void render() {
-        this.grid.getChildren().clear();
-
-        for (int column = 0; column < this.sheetColumns.size(); column++) {
-            if (this.hasHeader) {
-                this.grid.add(this.headers.get(column).container, column, 0);
-
-                if (this.hasSubHeader) {
-                    this.grid.add(this.subHeaders.get(column).container, column, 1);
-                }
-            }
-        }
-
-        int firstColumn = this.hasRowNumber ? 1 : 0;
-        int firstRow = this.hasHeader ? (this.hasSubHeader ? 2 : 1) : 0;
-
-        if (this.hasRowNumber) {
-            for (int row = 0; row < this.rowNumber; row++) {
-                this.grid.add(new Label(String.valueOf(row)), 0, firstRow + row);
-            }
-        }
-
-        for (int column = 0; column < this.sheetColumns.size(); column++) {
-            SheetColumn<? extends Constable> sheetColumn = this.sheetColumns.get(column);
-            for (int row = 0; row < this.rowNumber; row++) {
-                StackPane container = sheetColumn.getCellContainer(row);
-                // TODO: set size (width percent)
-                this.grid.add(container, firstColumn + column, firstRow + row);
-            }
-        }
-
-        this.updateHeaderPos();
-    }
-
     private SheetHeaderCell createHeader(String text, boolean primary) {
         // TODO: style
 
@@ -141,7 +112,7 @@ public class Sheet extends ScrollPane {
     //                          headers                         
     // *********************************************************
     public void setHeaders(String... names) {
-        this.createHeader(() -> this.hasHeader = true, this.headers, names);
+        this.createHeader(() -> this.hasHeader = true, this.headers, names, 1);
     }
 
     /**
@@ -153,18 +124,37 @@ public class Sheet extends ScrollPane {
             return;
         }
 
-        this.createHeader(() -> this.hasSubHeader = true, this.subHeaders, names);
+        this.createHeader(() -> this.hasSubHeader = true, this.subHeaders, names, 2);
     }
 
-    private void createHeader(Runnable setHeadConf, List<SheetHeaderCell> hList, String[] names) {
-        this.validateHeaderCount(names);
-        setHeadConf.run();
+    private void createHeader(Runnable validateHeader, List<SheetHeaderCell> hList, String[] names, int firstRow) {
+        if (names == null || names.length != this.sheetColumns.size()) {
+            throw new IllegalArgumentException("Expected exactly " + this.sheetColumns.size() + " header names.");
+        }
+        validateHeader.run();
 
-        for (int i = 0; i < names.length; i++) {
-            hList.get(i).label.setText(names[i] == null ? "" : names[i]);
+        int firstColumn = this.hasRowNumbers ? 1 : 0;
+
+        if (this.hasRowNumbers) {
+            for (int row = 0; row < this.rowNumber; row++) {
+                Label label = this.rowNumbers.get(row);
+                this.grid.getChildren().remove(label);
+                this.grid.add(label, 0, firstRow + row);
+            }
         }
 
-        this.render();
+        for (int col = 0; col < this.sheetColumns.size(); col++) {
+            hList.get(col).label.setText(names[col] == null ? "" : names[col]);
+            this.grid.add(hList.get(col).container, firstColumn + col, firstRow - 1);
+
+            // on déplace les valeurs (si il y en a)
+            SheetColumn<?> column = this.sheetColumns.get(col);
+            for (int row = 0; row < this.rowNumber; row++) {
+                StackPane container = column.getCellContainer(row);
+                this.grid.getChildren().remove(container);
+                this.grid.add(container, firstColumn + col, firstRow + row);
+            }
+        }
     }
 
     // TODO: a vérifier si ca fonctionne
@@ -199,39 +189,75 @@ public class Sheet extends ScrollPane {
     //                          rows                         
     // ******************************************************
     public void showRowNumber() {
-        this.hasRowNumber = true;
-        this.render();
+        this.hasRowNumbers = true;
+
+        int firstRow = this.hasHeader ? (this.hasSubHeader ? 2 : 1) : 0;
+
+        // on déplace toutes les valeurs de 1 vers la droite
+        for (int column = 0; column < this.sheetColumns.size(); column++) {
+            SheetColumn<? extends Constable> sheetColumn = this.sheetColumns.get(column);
+            for (int row = 0; row < this.rowNumber; row++) {
+                StackPane container = sheetColumn.getCellContainer(row);
+                // TODO: set size (width percent)
+                this.grid.add(container, 1 + column, firstRow + row);
+            }
+        }
+
+        for (int row = 0; row < this.rowNumber; row++) {
+            Label label = new Label(String.valueOf(row));
+            this.rowNumbers.add(label);
+            this.grid.add(label, 0, firstRow + row);
+        }
     }
 
     /**
      * Adds an empty row.
      */
     public void addRow() {
-        this.rowNumber++;
-
-        for (SheetColumn<? extends Constable> column : this.sheetColumns) {
-            column.addRow();
-        }
-
-        this.render();
+        this.addRow((column, col) -> column.addRow());
     }
 
     public void addRow(Constable... values) {
         if (values == null) {
-            throw new IllegalArgumentException("Values cannot be null.");
+            this.addRow();
+            return;
         }
 
         if (values.length != this.sheetColumns.size()) {
             throw new IllegalArgumentException("Not the same number of values as this sheet.");
         }
 
-        this.rowNumber++;
+        this.addRow((column, col) -> column.addRow(values[col]));
+    }
 
-        for (int i = 0; i < this.sheetColumns.size(); i++) {
-            this.sheetColumns.get(i).addRow(values[i]);
+    private void addRow(BiFunction<SheetColumn<?>, Integer, Runnable> runAddRow) {
+        int firstColumn = this.hasRowNumbers ? 1 : 0;
+        int firstRow = this.hasHeader ? (this.hasSubHeader ? 2 : 1) : 0;
+
+        if (this.hasRowNumbers) {
+            Label label = new Label(String.valueOf(this.rowNumber + 1));
+            this.rowNumbers.add(label);
+            this.grid.add(label, 0, firstRow + this.rowNumber);
         }
 
-        this.render();
+        // récupère les listeners onAdd (ceux qui existent) pour les jouer une fois tous les ajouts de fait
+        List<Runnable> onAddListeners = new ArrayList<>();
+
+        for (int col = 0; col < this.sheetColumns.size(); col++) {
+            SheetColumn<? extends Constable> column = this.sheetColumns.get(col);
+            Runnable r = runAddRow.apply(column, col);
+            this.grid.add(column.getCellContainer(this.rowNumber), firstColumn + col, firstRow + this.rowNumber);
+
+            if (r != null) {
+                onAddListeners.add(r);
+            }
+        }
+
+        for (Runnable r : onAddListeners) {
+            r.run();
+        }
+
+        this.rowNumber++;
     }
 
     public void removeRow(int row) {
@@ -239,18 +265,53 @@ public class Sheet extends ScrollPane {
             throw new IndexOutOfBoundsException("Invalid row index: " + row);
         }
 
-        this.rowNumber--;
-        
-        for (SheetColumn<?> column : this.sheetColumns) {
-            column.removeRow(row);
+        int firstColumn = this.hasRowNumbers ? 1 : 0;
+        int firstRow = this.hasHeader ? (this.hasSubHeader ? 2 : 1) : 0;
+
+        if (this.selectedRow != null) {
+            if (this.selectedRow == row) {
+                this.selectedRow = null;
+            } else if (this.selectedRow > row) {
+                this.selectedRow--;
+            }
         }
 
-        this.render();
+        this.rowNumber--;
+
+        if (this.hasRowNumbers) {
+            // on enlève le dernier
+            Label label = this.rowNumbers.remove(this.rowNumber);
+            this.grid.getChildren().remove(label);
+        }
+
+        List<Runnable> remove = new ArrayList<>();
+
+        for (int col = 0; col < this.sheetColumns.size(); col++) {
+            SheetColumn<?> column = this.sheetColumns.get(col);
+
+            // on enleve la cell
+            StackPane container = column.getCellContainer(row);
+            this.grid.getChildren().remove(container);
+            remove.add(column.removeRow(row));
+
+            // on descend toutes les autres cell
+            for (int r = row; r < this.rowNumber; r++) {
+                StackPane otherContainer = column.getCellContainer(r + 1); // +1 car la cell est supprimé plus tard
+                this.grid.getChildren().remove(otherContainer);
+                this.grid.add(otherContainer, firstColumn + col, firstRow + r);
+            }
+        }
+
+        for (Runnable r : remove) {
+            r.run();
+        }
     }
 
+    /**
+     * @return index de la ligne sélectionné
+     */
     public Integer getSelectedRow() {
-        // TODO:
-        return null;
+        return this.selectedRow;
     }
 
     // ******************************************************************
@@ -281,15 +342,6 @@ public class Sheet extends ScrollPane {
             }
         }
         return true;
-    }
-
-    // ************************************************************************
-    //                          validation and helpers                         
-    // ************************************************************************
-    private void validateHeaderCount(String[] names) {
-        if (names == null || names.length != this.sheetColumns.size()) {
-            throw new IllegalArgumentException("Expected exactly " + this.sheetColumns.size() + " header names.");
-        }
     }
 
     // ****************************************************************

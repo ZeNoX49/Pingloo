@@ -27,12 +27,14 @@ public abstract class SheetCell<T extends Constable> {
     private boolean valid = true;
 
     private final Runnable onChange;
+    private final Runnable runSelected;
     private final List<Consumer<T>> listeners = new ArrayList<>();
     private final List<Function<T, Boolean>> validators = new ArrayList<>();
 
-    protected SheetCell(Class<T> type, Runnable onChange) {
+    protected SheetCell(Class<T> type, Runnable onChange, Runnable runSelected) {
         this.type = type;
         this.onChange = onChange;
+        this.runSelected = runSelected;
     }
 
     private void setContainer(Node editor, Pos alignment) {
@@ -68,6 +70,7 @@ public abstract class SheetCell<T extends Constable> {
     }
 
     private void notifyAll(T value) {
+        this.runSelected.run();
         this.onChange.run();
 
         for (Consumer<T> listener : this.listeners) {
@@ -136,8 +139,8 @@ public abstract class SheetCell<T extends Constable> {
 
         private final CheckBox checkBox;
 
-        protected SheetBooleanCell(boolean value, Runnable onChange) {
-            super(Boolean.class, onChange);
+        protected SheetBooleanCell(boolean value, Runnable onChange, Runnable runSelected) {
+            super(Boolean.class, onChange, runSelected);
 
             this.checkBox = new CheckBox();
             this.checkBox.setSelected(value);
@@ -146,14 +149,15 @@ public abstract class SheetCell<T extends Constable> {
             super.setContainer(this.checkBox, Pos.CENTER);
         }
 
-        @Override 
+        @Override
         protected Boolean getValue() {
             return this.checkBox.isSelected();
         }
 
         @Override
-        protected void updateStyle() {}
-        
+        protected void updateStyle() {
+        }
+
         @Override
         protected void setEnabled(boolean enabled, Boolean defaultValue) {
             this.checkBox.setDisable(!enabled);
@@ -170,8 +174,8 @@ public abstract class SheetCell<T extends Constable> {
 
         private final TextField textField;
 
-        protected SheetTextCell(Class<T> type, T value, Runnable onChange) {
-            super(type, onChange);
+        protected SheetTextCell(Class<T> type, T value, Runnable onChange, Runnable runSelected) {
+            super(type, onChange, runSelected);
 
             this.textField = new TextField();
             this.textField.setText(this.formatValue(value));
@@ -180,11 +184,9 @@ public abstract class SheetCell<T extends Constable> {
             // this.textField.setMaxWidth(Double.MAX_VALUE);
             // this.textField.setStyle(SheetCell.FIELD_STYLE);
 
-            // TODO: a voir lequel est meilleur
-            this.textField.setOnAction(e -> this.commit());
             this.textField.focusedProperty().addListener((observable, wasFocused, isFocused) -> {
                 if (!isFocused) {
-                    this.commit();
+                    super.notifyAll(this.getValue());
                 }
             });
 
@@ -192,16 +194,10 @@ public abstract class SheetCell<T extends Constable> {
         }
 
         private String formatValue(T value) {
-            return value == null ? "" : String.valueOf(value);
+            return value == null ? "NULL" : String.valueOf(value);
         }
 
-        private void commit() {
-            T parsed = super.parseValue(this.textField.getText());
-            this.textField.setText(this.formatValue(parsed));
-            super.notifyAll(parsed);
-        }
-
-        @Override 
+        @Override
         protected T getValue() {
             return this.isNull() ? null : super.parseValue(this.textField.getText());
         }
@@ -220,7 +216,7 @@ public abstract class SheetCell<T extends Constable> {
         }
 
         protected boolean isNull() {
-            return this.textField.getText().equals("");
+            return this.textField.getText().equals("NULL");
         }
     }
 
@@ -231,23 +227,19 @@ public abstract class SheetCell<T extends Constable> {
 
         private final ComboBox<String> comboBox;
 
-        protected SheetSelectionCell(Class<T> type, T value, Runnable onChange, String... values) {
-            super(type, onChange);
+        protected SheetSelectionCell(Class<T> type, T value, Runnable onChange, Runnable runSelected, String... values) {
+            super(type, onChange, runSelected);
 
             this.comboBox = new ComboBox<>();
             this.comboBox.setItems(FXCollections.observableArrayList(values));
             this.comboBox.setValue(String.valueOf(value));
 
-            this.comboBox.valueProperty().addListener(
-                (obs, oldValue, newValue) -> {
-                    super.notifyAll(super.parseValue(newValue));
-                }
-            );
+            this.comboBox.valueProperty().addListener((obs, oldValue, newValue) -> super.notifyAll(super.parseValue(newValue)));
 
             super.setContainer(this.comboBox, Pos.CENTER);
         }
 
-        @Override 
+        @Override
         protected T getValue() {
             return super.parseValue(this.comboBox.getValue());
         }
