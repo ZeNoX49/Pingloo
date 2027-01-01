@@ -7,7 +7,10 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
 import javafx.collections.FXCollections;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.CheckBox;
@@ -17,10 +20,8 @@ import javafx.scene.layout.StackPane;
 
 public abstract class SheetCell<T extends Constable> {
 
-    // TODO: style
-    // private static final String CELL_STYLE = "-fx-background-color: white; -fx-border-color: #d5d9de; -fx-border-width: 0 1 1 0;";
-    // private static final String VALID_STYLE = "-fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 5 6 5 6;";
-    // private static final String INVALID_STYLE = "-fx-background-color: #fff0f0; -fx-border-color: #d9534f; -fx-border-width: 1; -fx-padding: 5 6 5 6;";
+    protected static final StringProperty STYLE_PROPERTY = new SimpleStringProperty();   // débattable mais normalement le même style pour toutes les instances donc ca devrait le faire
+    private static final String INVALID_STYLE = "-fx-border-color: #d9534f";
 
     protected final Class<T> type;
     private StackPane container;
@@ -40,10 +41,10 @@ public abstract class SheetCell<T extends Constable> {
     private void setContainer(Node editor, Pos alignment) {
         this.container = new StackPane(editor);
         this.container.setAlignment(alignment);
-        // this.container.setPadding(new Insets(2));
-        // this.container.setMinHeight(34);
-        // this.container.setMaxWidth(Double.MAX_VALUE);
-        // this.container.setStyle(SheetCell.CELL_STYLE);
+        this.container.setPadding(new Insets(1));
+
+        this.updateStyle();
+        SheetCell.STYLE_PROPERTY.addListener((a, b, c) -> this.updateStyle());
     }
 
     protected StackPane getContainer() {
@@ -180,10 +181,6 @@ public abstract class SheetCell<T extends Constable> {
             this.textField = new TextField();
             this.textField.setText(this.formatValue(value));
 
-            // this.textField.setPrefColumnCount(8);
-            // this.textField.setMaxWidth(Double.MAX_VALUE);
-            // this.textField.setStyle(SheetCell.FIELD_STYLE);
-
             this.textField.focusedProperty().addListener((observable, wasFocused, isFocused) -> {
                 if (!isFocused) {
                     super.notifyAll(this.getValue());
@@ -204,7 +201,7 @@ public abstract class SheetCell<T extends Constable> {
 
         @Override
         protected void updateStyle() {
-            // TODO: style -> this.textField.setStyle(super.valid ? SheetCell.VALID_STYLE : INVALID_STYLE);
+            this.textField.setStyle(SheetCell.STYLE_PROPERTY.get() + (super.valid ? "" : SheetCell.INVALID_STYLE));
         }
 
         @Override
@@ -246,7 +243,7 @@ public abstract class SheetCell<T extends Constable> {
 
         @Override
         protected void updateStyle() {
-            // TODO: style -> this.comboBox.setStyle(super.valid ? SheetCell.VALID_STYLE : INVALID_STYLE);
+            this.comboBox.setStyle(SheetCell.STYLE_PROPERTY.get() + (super.valid ? "" : SheetCell.INVALID_STYLE));
         }
 
         @Override

@@ -64,7 +64,7 @@ public class ColumnComponent {
         this.deleteColumn.setOnAction(e -> this.removeSelectedColumn());
 
         // TODO: style
-        this.sheet.setStyle(this.sheet.getStyle());
+        CanvasController.setSheetStyle(this.sheet);
         this.addColumn.setStyle(this.addColumn.getStyle());
         this.deleteColumn.setStyle(this.deleteColumn.getStyle());
     }

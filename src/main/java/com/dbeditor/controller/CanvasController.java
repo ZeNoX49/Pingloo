@@ -352,4 +352,11 @@ public class CanvasController implements Visual {
         return (result.isPresent() && result.get() == ButtonType.OK);
     }
 
+    public static void setSheetStyle(Sheet sheet) {
+        Theme theme = T_M.getCurrentTheme();
+        sheet.setGridStyle("-fx-background-color: " + theme.getBackgroundColor() + "; -fx-stroke: " + theme.getBorderColor());
+        sheet.setHeaderStyle("-fx-background-color: " + theme.getHeaderColor() + "; -fx-text-fill: " + theme.getTextColor());
+        sheet.setCellStyle("-fx-background-color: " + theme.getCardColor() + "80; -fx-text-fill: " + theme.getTextColor() + ";");   // 80 pour rajouter l'opacité
+    }
+
 }

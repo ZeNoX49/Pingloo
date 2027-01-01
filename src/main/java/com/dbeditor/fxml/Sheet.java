@@ -6,8 +6,12 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
 import javafx.geometry.Bounds;
+import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.GridPane;
@@ -18,16 +22,17 @@ import javafx.scene.layout.StackPane;
  */
 public class Sheet extends ScrollPane {
 
-    // private static final String HEADER_STYLE = "-fx-background-color: #e9edf2; -fx-border-color: #c5cbd2; -fx-border-width: 0 1 1 0;";
-    // private static final String SUBHEADER_STYLE = "-fx-background-color: #f3f5f7; -fx-border-color: #c5cbd2; -fx-border-width: 0 1 1 0;";
+    private final StringProperty headerStyle = new SimpleStringProperty();
 
     private final GridPane grid = new GridPane();
 
-    private final List<SheetHeaderCell> headers = new ArrayList<>();
+    private final List<SheetSpecialCell> headers = new ArrayList<>();
     private boolean hasHeader = false;
-    private final List<SheetHeaderCell> subHeaders = new ArrayList<>();
+    private final StackPane spRowNumberHeader = new StackPane();
+    private final List<SheetSpecialCell> subHeaders = new ArrayList<>();
     private boolean hasSubHeader = false;
-    private final List<Label> rowNumbers = new ArrayList<>();
+    private final StackPane spRowNumberSubHeader = new StackPane();
+    private final List<SheetSpecialCell> rowNumbers = new ArrayList<>();
     private boolean hasRowNumbers = false;
     private Integer selectedRow;
 
@@ -43,27 +48,20 @@ public class Sheet extends ScrollPane {
             columns.setOnSelection((row) -> this.selectedRow = row);
         }
 
-        // TODO: style
-
         super.setContent(this.grid);
         super.setHbarPolicy(ScrollBarPolicy.NEVER);
         super.setVbarPolicy(ScrollBarPolicy.AS_NEEDED);
         super.setFocusTraversable(false);
-        // super.setFitToWidth(true);
 
         this.grid.prefWidthProperty().bind(super.widthProperty());
         this.grid.prefHeightProperty().bind(super.heightProperty());
 
-        // TODO:
-        // super.hvalueProperty().addListener((o, a, b) -> this.updateHeaderPos());
-        // super.vvalueProperty().addListener((o, a, b) -> this.updateHeaderPos());
-        // super.viewportBoundsProperty().addListener((o, a, b) -> this.updateHeaderPos());
-        // this.grid.widthProperty().addListener((o, a, b) -> this.updateHeaderPos());
-        // this.grid.heightProperty().addListener((o, a, b) -> this.updateHeaderPos());
-    
+        this.grid.setGridLinesVisible(true);
+
+        super.vvalueProperty().addListener((a, b, c) -> this.updateHeaderPos());
+
         this.initializeHeaders();
         this.initializeColumns();
-        this.render();
     }
 
     // ****************************************************************
@@ -91,28 +89,17 @@ public class Sheet extends ScrollPane {
         // this.grid.setMinWidth(this.sheetColumns.size() * 100.0);
     }
 
-    private SheetHeaderCell createHeader(String text, boolean primary) {
-        // TODO: style
-
+    private SheetSpecialCell createHeader(String text, boolean primary) {
         Label label = new Label(text);
-        // label.setMaxWidth(Double.MAX_VALUE);
-        // label.setStyle(primary ? "-fx-font-weight: bold;" : "-fx-font-size: 11px; -fx-text-fill: #606a75;");
-
-        StackPane container = new StackPane(label);
-        // container.setAlignment(Pos.CENTER_LEFT);
-        // container.setPadding(new Insets(6, 8, 6, 8));
-        // container.setMinHeight(32);
-        // container.setMaxWidth(Double.MAX_VALUE);
-        // container.setStyle(primary ? Sheet.HEADER_STYLE : Sheet.SUBHEADER_STYLE);
-
-        return new SheetHeaderCell(label, container);
+        label.setPadding(new Insets(2));
+        return new SheetSpecialCell(label, new StackPane(label), primary ? "-fx-font-weight: bold;" : "-fx-font-size: 11px;");
     }
 
     // *********************************************************
     //                          headers                         
     // *********************************************************
     public void setHeaders(String... names) {
-        this.createHeader(() -> this.hasHeader = true, this.headers, names, 1);
+        this.createHeaders(() -> this.hasHeader = true, this.headers, names, 1);
     }
 
     /**
@@ -124,10 +111,10 @@ public class Sheet extends ScrollPane {
             return;
         }
 
-        this.createHeader(() -> this.hasSubHeader = true, this.subHeaders, names, 2);
+        this.createHeaders(() -> this.hasSubHeader = true, this.subHeaders, names, 2);
     }
 
-    private void createHeader(Runnable validateHeader, List<SheetHeaderCell> hList, String[] names, int firstRow) {
+    private void createHeaders(Runnable validateHeader, List<SheetSpecialCell> hList, String[] names, int firstRow) {
         if (names == null || names.length != this.sheetColumns.size()) {
             throw new IllegalArgumentException("Expected exactly " + this.sheetColumns.size() + " header names.");
         }
@@ -137,9 +124,9 @@ public class Sheet extends ScrollPane {
 
         if (this.hasRowNumbers) {
             for (int row = 0; row < this.rowNumber; row++) {
-                Label label = this.rowNumbers.get(row);
-                this.grid.getChildren().remove(label);
-                this.grid.add(label, 0, firstRow + row);
+                StackPane container = this.rowNumbers.get(row).container;
+                this.grid.getChildren().remove(container);
+                this.grid.add(container, 0, firstRow + row);
             }
         }
 
@@ -157,7 +144,6 @@ public class Sheet extends ScrollPane {
         }
     }
 
-    // TODO: a vérifier si ca fonctionne
     /**
      * Garde les headers visibles pendant le défilement.
      */
@@ -167,19 +153,28 @@ public class Sheet extends ScrollPane {
             return;
         }
 
-        double dy = Math.max(0, grid.getHeight() - vp.getHeight()) * super.getVvalue();
-
-        // TODO: if hasRowNumber
+        double dy = Math.max(0, this.grid.getHeight() - vp.getHeight()) * super.getVvalue();
 
         if (this.hasHeader) {
-            for (SheetHeaderCell h : this.headers) {
+            for (SheetSpecialCell h : this.headers) {
                 h.container.setTranslateY(dy);
+                h.container.toFront();
+            }
+
+            if (this.hasRowNumbers) {
+                this.spRowNumberHeader.setTranslateY(dy);
+                this.spRowNumberHeader.toFront();
             }
 
             if (this.hasSubHeader) {
-                for (SheetHeaderCell h : this.subHeaders) {
-                    // TODO: il va manquer un déplacement pour ne pas être sur la même place que le header
+                for (SheetSpecialCell h : this.subHeaders) {
                     h.container.setTranslateY(dy);
+                    h.container.toFront();
+                }
+
+                if (this.hasRowNumbers) {
+                    this.spRowNumberSubHeader.setTranslateY(dy);
+                    this.spRowNumberSubHeader.toFront();
                 }
             }
         }
@@ -188,25 +183,60 @@ public class Sheet extends ScrollPane {
     // ******************************************************
     //                          rows                         
     // ******************************************************
+    /**
+     * ajoute la nouvelle {@code SheetSpecialCell} a {@code rowNumbers}
+     */
+    private StackPane createRowNumber(int row) {
+        Label label = new Label(String.valueOf(row));
+        label.setPadding(new Insets(3));
+        StackPane container = new StackPane(label);
+        this.rowNumbers.add(new SheetSpecialCell(label, container, ""));
+        return container;
+    }
+
     public void showRowNumber() {
         this.hasRowNumbers = true;
 
         int firstRow = this.hasHeader ? (this.hasSubHeader ? 2 : 1) : 0;
+        int colSize = this.sheetColumns.size();
+
+        // on déplacer les headers et subheaders de 1 vers la droite (si ils existent)
+        if (this.hasHeader) {
+            for (int col = 0; col < colSize; col++) {
+                StackPane container = this.headers.get(col).container;
+                this.grid.getChildren().remove(container);
+                this.grid.add(container, 1 + col, 0);
+            }
+
+            this.spRowNumberHeader.setStyle(Sheet.this.headerStyle.get());
+            this.headerStyle.addListener((a, b, newStyle) -> this.spRowNumberHeader.setStyle(newStyle));
+            this.grid.add(this.spRowNumberHeader, 0, 0);
+
+            if (this.hasSubHeader) {
+                for (int col = 0; col < colSize; col++) {
+                    StackPane container = this.subHeaders.get(col).container;
+                    this.grid.getChildren().remove(container);
+                    this.grid.add(container, 1 + col, 1);
+                }
+
+                this.spRowNumberSubHeader.setStyle(Sheet.this.headerStyle.get());
+                this.headerStyle.addListener((a, b, newStyle) -> this.spRowNumberSubHeader.setStyle(newStyle));
+                this.grid.add(this.spRowNumberSubHeader, 0, 1);
+            }
+        }
 
         // on déplace toutes les valeurs de 1 vers la droite
-        for (int column = 0; column < this.sheetColumns.size(); column++) {
+        for (int column = 0; column < colSize; column++) {
             SheetColumn<? extends Constable> sheetColumn = this.sheetColumns.get(column);
             for (int row = 0; row < this.rowNumber; row++) {
                 StackPane container = sheetColumn.getCellContainer(row);
-                // TODO: set size (width percent)
+                this.grid.getChildren().remove(container);
                 this.grid.add(container, 1 + column, firstRow + row);
             }
         }
 
         for (int row = 0; row < this.rowNumber; row++) {
-            Label label = new Label(String.valueOf(row));
-            this.rowNumbers.add(label);
-            this.grid.add(label, 0, firstRow + row);
+            this.grid.add(this.createRowNumber(row), 0, firstRow + row);
         }
     }
 
@@ -235,9 +265,7 @@ public class Sheet extends ScrollPane {
         int firstRow = this.hasHeader ? (this.hasSubHeader ? 2 : 1) : 0;
 
         if (this.hasRowNumbers) {
-            Label label = new Label(String.valueOf(this.rowNumber + 1));
-            this.rowNumbers.add(label);
-            this.grid.add(label, 0, firstRow + this.rowNumber);
+            this.grid.add(this.createRowNumber(this.rowNumber + 1), 0, firstRow + this.rowNumber);
         }
 
         // récupère les listeners onAdd (ceux qui existent) pour les jouer une fois tous les ajouts de fait
@@ -280,8 +308,8 @@ public class Sheet extends ScrollPane {
 
         if (this.hasRowNumbers) {
             // on enlève le dernier
-            Label label = this.rowNumbers.remove(this.rowNumber);
-            this.grid.getChildren().remove(label);
+            StackPane container = this.rowNumbers.remove(this.rowNumber).container;
+            this.grid.getChildren().remove(container);
         }
 
         List<Runnable> remove = new ArrayList<>();
@@ -305,6 +333,8 @@ public class Sheet extends ScrollPane {
         for (Runnable r : remove) {
             r.run();
         }
+
+        this.updateHeaderPos();
     }
 
     /**
@@ -344,17 +374,51 @@ public class Sheet extends ScrollPane {
         return true;
     }
 
+    // *******************************************************
+    //                          style                         
+    // *******************************************************
+    public String getGridStyle() {
+        return this.grid.getStyle();
+    }
+
+    public void setGridStyle(String style) {
+        this.grid.setStyle(style);
+    }
+
+    public String getHeaderStyle() {
+        return this.headerStyle.get();
+    }
+
+    public void setHeaderStyle(String style) {
+        this.headerStyle.set(style);
+    }
+
+    public String getCellStyle() {
+        return SheetCell.STYLE_PROPERTY.get();
+    }
+
+    public void setCellStyle(String style) {
+        SheetCell.STYLE_PROPERTY.set(style);
+    }
+
     // ****************************************************************
     //                          internal class                         
     // ****************************************************************
-    private class SheetHeaderCell {
+    private class SheetSpecialCell {
 
         public final Label label;
         public final StackPane container;
 
-        public SheetHeaderCell(Label label, StackPane container) {
+        public SheetSpecialCell(Label label, StackPane container, String bonusStyle) {
             this.label = label;
             this.container = container;
+
+            Consumer<String> updateStyle = (style) -> {
+                label.setStyle(bonusStyle + style);
+                container.setStyle(bonusStyle + style);
+            };
+            updateStyle.accept(Sheet.this.headerStyle.get());
+            Sheet.this.headerStyle.addListener((a, b, newStyle) -> updateStyle.accept(newStyle));
         }
 
     }

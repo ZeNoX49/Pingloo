@@ -21,6 +21,7 @@ module com.dbeditor {
     exports com.dbeditor.controller.view.dialogs;
     exports com.dbeditor.controller.view.dialogs.dialog_component;
     exports com.dbeditor.controller.view.dialogs.dialog_data;
+    exports com.dbeditor.fxml;
     exports com.dbeditor.manager;
     exports com.dbeditor.model;
     // exports com.dbeditor.model.mcd;
